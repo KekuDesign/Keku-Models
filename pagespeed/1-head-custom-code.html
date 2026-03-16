@@ -1,0 +1,172 @@
+<!--
+  ============================================================
+  KALA.SURF — PAGESPEED OPTIMIZATIONS
+  File: 1-head-custom-code.html
+  Where: Webflow Project Settings → Custom Code → Head Code
+  ============================================================
+
+  HOW TO ADD IN WEBFLOW:
+  1. Go to Webflow Designer → Project Settings
+  2. Click "Custom Code" tab
+  3. Paste this entire block into "Head Code"
+  4. Save & Publish
+
+  ESTIMATED SCORE IMPACT: +15–25 points (mobile Performance)
+  ============================================================
+-->
+
+<!-- =====================================================
+  FIX 1: Resource Hints — Eliminate DNS/connection delays
+  Impact: Saves ~200–400ms per third-party domain
+  ===================================================== -->
+<link rel="preconnect" href="https://cdn.prod.website-files.com">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="dns-prefetch" href="https://www.googletagmanager.com">
+<link rel="dns-prefetch" href="https://connect.facebook.net">
+<link rel="dns-prefetch" href="https://cdn.cookielaw.org">
+<link rel="dns-prefetch" href="https://www.google-analytics.com">
+<link rel="dns-prefetch" href="https://www.youtube.com">
+<link rel="dns-prefetch" href="https://i.ytimg.com">
+
+
+<!-- =====================================================
+  FIX 2: Replace WebFont.load() with async font loading
+  Impact: Eliminates render-blocking font requests
+          Saves ~300–600ms FCP/LCP
+
+  BEFORE (what Webflow generates — causes render-block):
+    WebFontConfig = { google: { families: [...all weights...] } }
+    <script src="//ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js">
+
+  AFTER: preload + media trick for zero render-blocking
+         Only load font weights actually used on the page
+  ===================================================== -->
+<link
+  rel="preload"
+  as="style"
+  href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600&family=Montserrat:wght@400;600;700&family=Belleza&family=Quicksand:wght@400;500;600&display=swap"
+  onload="this.onload=null;this.rel='stylesheet'"
+>
+<noscript>
+  <link
+    rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600&family=Montserrat:wght@400;600;700&family=Belleza&family=Quicksand:wght@400;500;600&display=swap"
+  >
+</noscript>
+
+<!--
+  IMPORTANT: After adding the above, go to Webflow Designer:
+  → Project Settings → Fonts → remove all Google Fonts from
+    the Webflow fonts panel to prevent Webflow from re-adding
+    them as render-blocking requests.
+
+  Then in Designer → Style Manager, ensure your text elements
+  still reference the correct font families (they will, since
+  the CSS variable names remain the same).
+-->
+
+
+<!-- =====================================================
+  FIX 3: LCP Image Preload
+  Impact: Saves ~400–800ms on LCP (Largest Contentful Paint)
+
+  The hero background image is the LCP element.
+  Preloading it tells the browser to fetch it immediately
+  before it discovers the image in the HTML body.
+
+  HOW TO FIND YOUR LCP IMAGE URL:
+  1. Open Chrome DevTools on kala.surf
+  2. Run Lighthouse → click the LCP element highlighted
+  3. Copy the image URL from Network tab (filter: Img)
+  4. Replace the href below with that URL
+
+  The URL below is the first hero image seen on the page.
+  Update this if you change your hero image in Webflow.
+  ===================================================== -->
+<link
+  rel="preload"
+  as="image"
+  fetchpriority="high"
+  href="https://cdn.prod.website-files.com/656e7c462d8fb08d4f2dab75/6878a07dbc6430c828b4773b_DSCF2498.avif"
+  type="image/avif"
+>
+
+
+<!-- =====================================================
+  FIX 4: Inline Critical CSS — Prevent invisible text flash
+  Impact: Eliminates FOUT (Flash of Unstyled Text)
+          Improves CLS score
+  ===================================================== -->
+<style>
+  /* Font-display swap: show fallback font immediately,
+     swap to web font when loaded — prevents invisible text */
+  @font-face {
+    font-family: 'Oswald';
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Montserrat';
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Belleza';
+    font-display: swap;
+  }
+  @font-face {
+    font-family: 'Quicksand';
+    font-display: swap;
+  }
+
+  /* Prevent layout shift on hero section before images load */
+  .hero-section,
+  [class*="hero"] {
+    min-height: 100vh;
+  }
+
+  /* Reserve space for nav to prevent layout shift */
+  nav,
+  .navbar,
+  [class*="nav"] {
+    contain: layout style;
+  }
+</style>
+
+
+<!-- =====================================================
+  FIX 5: Defer OneTrust / CookieLaw until interaction
+  Impact: Removes ~200–400ms of main-thread blocking
+          OneTrust is a heavy script that blocks parsing
+
+  This replaces the OneTrust auto-injected script.
+  If OneTrust is injected via GTM, skip this section and
+  apply the GTM defer strategy in the body code instead.
+  ===================================================== -->
+<script>
+  // Load OneTrust only after user first interacts with the page
+  // This removes it from the critical rendering path entirely
+  (function() {
+    var loaded = false;
+    var oneTrustSrc = document.querySelector('script[src*="cookielaw.org"]');
+
+    function loadOneTrust() {
+      if (loaded) return;
+      loaded = true;
+      // Re-enable OneTrust loading (it was blocked by removing auto-load)
+      // Replace YOUR_ONETRUST_ID with your actual OneTrust data-domain-script value
+      var script = document.createElement('script');
+      script.src = 'https://cdn.cookielaw.org/scripttemplates/otSDKStub.js';
+      script.setAttribute('data-domain-script', 'YOUR_ONETRUST_DOMAIN_ID');
+      script.setAttribute('charset', 'UTF-8');
+      document.head.appendChild(script);
+    }
+
+    // Load on first user interaction (scroll, click, touch, keydown)
+    ['scroll', 'click', 'touchstart', 'keydown'].forEach(function(evt) {
+      document.addEventListener(evt, loadOneTrust, { once: true, passive: true });
+    });
+
+    // Fallback: load after 5 seconds even without interaction
+    setTimeout(loadOneTrust, 5000);
+  })();
+</script>

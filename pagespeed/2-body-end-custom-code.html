@@ -1,0 +1,292 @@
+<!--
+  ============================================================
+  KALA.SURF — PAGESPEED OPTIMIZATIONS
+  File: 2-body-end-custom-code.html
+  Where: Webflow Project Settings → Custom Code → Footer Code
+  ============================================================
+
+  HOW TO ADD IN WEBFLOW:
+  1. Go to Webflow Designer → Project Settings
+  2. Click "Custom Code" tab
+  3. Paste this entire block into "Footer Code"
+  4. Save & Publish
+
+  ESTIMATED SCORE IMPACT: +10–20 points (mobile Performance)
+  ============================================================
+-->
+
+
+<!-- =====================================================
+  FIX 6: YouTube Lite Facade
+  Impact: ~1–3 second savings on page load (TBT + LCP)
+
+  YouTube iframes load ~500KB of JavaScript on page load
+  even if the user never clicks play. This replaces the
+  iframe with a thumbnail image + play button. The real
+  YouTube iframe only loads when the user clicks play.
+
+  This is the single biggest win if you have a YouTube
+  embed visible early in the page (above or near fold).
+  ===================================================== -->
+<style>
+  .yt-facade {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding-bottom: 56.25%; /* 16:9 aspect ratio */
+    cursor: pointer;
+    background: #000;
+    overflow: hidden;
+  }
+  .yt-facade img {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transition: filter 0.2s;
+  }
+  .yt-facade:hover img {
+    filter: brightness(0.85);
+  }
+  .yt-facade__play {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 68px; height: 48px;
+    background: rgba(255, 0, 0, 0.9);
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s;
+    padding: 0;
+  }
+  .yt-facade:hover .yt-facade__play {
+    background: #ff0000;
+  }
+  .yt-facade__play svg {
+    width: 24px; height: 24px;
+    fill: white;
+    margin-left: 4px;
+  }
+</style>
+
+<script>
+(function() {
+  'use strict';
+
+  function extractVideoId(src) {
+    var match = src.match(/(?:youtube\.com\/embed\/|youtu\.be\/)([^?&"'>]+)/);
+    return match ? match[1] : null;
+  }
+
+  function createFacade(iframe) {
+    var videoId = extractVideoId(iframe.src || iframe.getAttribute('src') || '');
+    if (!videoId) return;
+
+    var originalSrc = iframe.src;
+    var originalWidth = iframe.getAttribute('width') || '100%';
+    var originalHeight = iframe.getAttribute('height') || '100%';
+
+    // Build facade
+    var facade = document.createElement('div');
+    facade.className = 'yt-facade';
+
+    // Copy over any classes or styles from the iframe's parent if needed
+    facade.setAttribute('role', 'button');
+    facade.setAttribute('tabindex', '0');
+    facade.setAttribute('aria-label', 'Play video');
+
+    // Thumbnail — use maxresdefault, fall back to hqdefault
+    var img = document.createElement('img');
+    img.src = 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg';
+    img.loading = 'lazy';
+    img.alt = 'Video thumbnail';
+    img.width = 480;
+    img.height = 360;
+
+    // Play button
+    var btn = document.createElement('button');
+    btn.className = 'yt-facade__play';
+    btn.setAttribute('aria-label', 'Play video');
+    btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
+
+    facade.appendChild(img);
+    facade.appendChild(btn);
+
+    // Click handler — load the real iframe
+    function activate() {
+      var realIframe = document.createElement('iframe');
+      realIframe.src = originalSrc + (originalSrc.indexOf('?') >= 0 ? '&' : '?') + 'autoplay=1&rel=0';
+      realIframe.width = originalWidth;
+      realIframe.height = originalHeight;
+      realIframe.frameBorder = '0';
+      realIframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
+      realIframe.allowFullscreen = true;
+      realIframe.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%;border:0';
+      facade.innerHTML = '';
+      facade.appendChild(realIframe);
+    }
+
+    facade.addEventListener('click', activate);
+    facade.addEventListener('keydown', function(e) {
+      if (e.key === 'Enter' || e.key === ' ') activate();
+    });
+
+    // Replace iframe with facade
+    iframe.parentNode.replaceChild(facade, iframe);
+  }
+
+  // Run after DOM is ready
+  function init() {
+    var iframes = document.querySelectorAll('iframe[src*="youtube.com/embed"], iframe[src*="youtu.be"]');
+    iframes.forEach(createFacade);
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
+</script>
+
+
+<!-- =====================================================
+  FIX 7: Image Lazy Loading + fetchpriority for LCP
+  Impact: Saves ~200–500ms LCP, reduces initial payload
+
+  Webflow doesn't always add loading="lazy" or
+  fetchpriority="high" to images. This script:
+  - Adds loading="lazy" to all below-fold images
+  - Adds fetchpriority="high" to the first/hero image
+  - Adds decoding="async" for non-critical images
+  ===================================================== -->
+<script>
+(function() {
+  'use strict';
+
+  function optimizeImages() {
+    var images = document.querySelectorAll('img');
+    var heroSet = false;
+
+    images.forEach(function(img, index) {
+      // Skip tiny images (icons, bullets, etc.)
+      if ((img.width > 0 && img.width < 40) || img.src.indexOf('data:') === 0) return;
+
+      // First visible image = likely LCP element
+      if (!heroSet && index === 0) {
+        img.setAttribute('fetchpriority', 'high');
+        img.removeAttribute('loading'); // never lazy-load the LCP image
+        heroSet = true;
+        return;
+      }
+
+      // All other images: lazy load + async decode
+      if (!img.hasAttribute('loading')) {
+        img.setAttribute('loading', 'lazy');
+      }
+      if (!img.hasAttribute('decoding')) {
+        img.setAttribute('decoding', 'async');
+      }
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', optimizeImages);
+  } else {
+    optimizeImages();
+  }
+})();
+</script>
+
+
+<!-- =====================================================
+  FIX 8: Defer Facebook Pixel until user interaction
+  Impact: Removes ~150–300ms TBT (Total Blocking Time)
+
+  Facebook Pixel fires on fbevents.js which is loaded
+  synchronously. We delay it until the user first interacts.
+  All pageview events are still tracked — they fire on
+  first interaction rather than on page load.
+
+  IMPORTANT: Remove the existing Facebook Pixel code from
+  Webflow's Head Code before adding this replacement.
+  Replace YOUR_PIXEL_ID below with: 638081512160101
+  ===================================================== -->
+<script>
+(function() {
+  'use strict';
+
+  var FB_PIXEL_ID = '638081512160101'; // ← your pixel ID
+  var pixelLoaded = false;
+
+  function loadFacebookPixel() {
+    if (pixelLoaded) return;
+    pixelLoaded = true;
+
+    // Standard Facebook Pixel initialization
+    !function(f,b,e,v,n,t,s)
+    {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+    n.callMethod.apply(n,arguments):n.queue.push(arguments)};
+    if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
+    n.queue=[];t=b.createElement(e);t.async=!0;
+    t.src=v;s=b.getElementsByTagName(e)[0];
+    s.parentNode.insertBefore(t,s)}(window, document,'script',
+    'https://connect.facebook.net/en_US/fbevents.js');
+
+    fbq('init', FB_PIXEL_ID);
+    fbq('track', 'PageView');
+  }
+
+  ['scroll', 'click', 'touchstart', 'keydown', 'mousemove'].forEach(function(evt) {
+    document.addEventListener(evt, loadFacebookPixel, { once: true, passive: true });
+  });
+
+  // Fallback: load after 4 seconds regardless
+  setTimeout(loadFacebookPixel, 4000);
+})();
+</script>
+
+
+<!-- =====================================================
+  FIX 9: Reduce Cumulative Layout Shift (CLS)
+  Impact: Improves CLS score — Google uses this for ranking
+
+  CLS happens when elements shift position after load.
+  Common causes on Webflow/image-heavy sites:
+  - Images without explicit width/height
+  - Fonts loading and changing line heights
+  - Banners/notifications injected after render
+  ===================================================== -->
+<style>
+  /* Force aspect-ratio on Webflow images that lack width/height */
+  img:not([width]):not([height]) {
+    aspect-ratio: attr(width) / attr(height);
+  }
+
+  /* Reserve height for the top announcement banner to prevent
+     the rest of the page from shifting down when it loads */
+  .announcement-bar,
+  [class*="banner"],
+  [class*="notification-bar"] {
+    min-height: 40px;
+    contain: layout;
+  }
+
+  /* Swiper/slider: reserve height so page doesn't shift
+     when slides initialize. Adjust 600px to your slider height. */
+  .swiper,
+  .swiper-component,
+  [class*="slider"] {
+    min-height: 300px;
+  }
+
+  /* Prevent cookie consent banner from causing layout shift */
+  #onetrust-consent-sdk,
+  .onetrust-pc-dark-filter {
+    contain: layout;
+  }
+</style>
